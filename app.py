@@ -111,6 +111,15 @@ def load_dbscan_results():
     return pd.read_csv(path)
 
 
+@st.cache_data
+def load_classification_results():
+    """Charge le tableau comparatif des modèles de classification."""
+    path = RESULTS_DIR / "classification_results.csv"
+    if not path.exists():
+        return None
+    return pd.read_csv(path)
+
+
 def show_image_if_exists(filename: str, caption: str | None = None) -> None:
     """Affiche une image du dossier results si elle est présente."""
     img_path = RESULTS_DIR / filename
@@ -301,9 +310,46 @@ def page_clustering() -> None:
 
 
 def page_classification() -> None:
-    """Page 5 : espace réservé pour la classification."""
-    st.header("Classification")
-    st.info("Résultats disponibles après l'étape 6")
+    """Page 5 : résultats et comparaison des modèles de classification."""
+    st.header("Classification (l'utilisateur va-t-il aimer ce film ?)")
+    st.caption("Cible : `Liked` = 1 si la note est supérieure ou égale à 4, sinon 0.")
+
+    clf_df = load_classification_results()
+    if clf_df is None:
+        st.warning(
+            "Fichier `results/classification_results.csv` introuvable. "
+            "Vérifiez que `python src\\preprocessing.py` a bien été exécuté puis "
+            "lancez le notebook `notebooks/04_Classification.ipynb`."
+        )
+        return
+
+    clf_sorted = clf_df.sort_values("F1", ascending=False).reset_index(drop=True)
+    best_row = clf_sorted.iloc[0]
+
+    st.success(
+        f"Meilleur modèle (F1) : **{best_row['Modèle']}** "
+        f"(F1 = {best_row['F1']:.4f}, Accuracy = {best_row['Accuracy']:.4f}, "
+        f"ROC-AUC = {best_row['ROC-AUC']:.4f})."
+    )
+    st.caption("Référence à battre : toujours prédire « aime » donne environ 57,5 % d'accuracy.")
+
+    st.dataframe(clf_sorted, width="stretch", hide_index=True)
+
+    col_chart, col_img = st.columns(2)
+    with col_chart:
+        st.subheader("F1 par modèle")
+        st.bar_chart(clf_sorted.set_index("Modèle")["F1"])
+    with col_img:
+        show_image_if_exists(
+            "10_classification_comparaison.png",
+            caption="Comparaison des métriques (04_Classification.ipynb)",
+        )
+
+    st.subheader("Matrices de confusion")
+    show_image_if_exists("11_classification_confusion.png")
+
+    st.subheader("Variables les plus importantes (Random Forest)")
+    show_image_if_exists("12_classification_importances.png")
 
 
 def page_recommandation() -> None:
