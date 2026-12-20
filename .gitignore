@@ -1,4 +1,3 @@
-
 # Python
 venv/
 .venv/
@@ -14,9 +13,10 @@ data/processed/*
 !data/raw/.gitkeep
 !data/processed/.gitkeep
 
-# Results
-results/*
-!results/.gitkeep
+# Modèles entraînés (régénérés par les notebooks)
+models/
+*.pkl
+*.joblib
 
 # IDE
 .vscode/
