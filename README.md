@@ -1,6 +1,6 @@
 # Système de Recommandation de Films — MovieLens 1M
 
-Projet de Machine Learning appliquant plusieurs approches complémentaires (régression, classification, clustering) sur le dataset **MovieLens 1M** afin de prédire les préférences des utilisateurs et de construire un système de recommandation personnalisé avec une interface **Streamlit**.
+Projet de Machine Learning appliquant plusieurs approches complémentaires (régression, clustering) sur le dataset **MovieLens 1M** afin de prédire les préférences des utilisateurs et de construire un système de recommandation personnalisé avec une interface **Streamlit**.
 
 ---
 
@@ -28,10 +28,9 @@ Movie-Recommendation-System/
 │   ├── 01_EDA.ipynb                # Compréhension et analyse exploratoire (EDA)
 │   ├── 02_Preprocessing.ipynb      # Vérification du prétraitement et baselines
 │   ├── 03_Regression.ipynb         # Modèles de régression (prédiction de Rating)
-│   ├── 04_Classification.ipynb     # Modèles de classification (prédiction de Liked)
-│   ├── 05_Clustering.ipynb         # Segmentation des utilisateurs (K-Means / K-Means++)
-│   ├── 06_Comparison.ipynb         # Comparaison des modèles et tableau final commun
-│   ├── 06_Recommendation.ipynb     # Système de recommandation final (recommander)
+│   ├── 04_Clustering.ipynb         # Segmentation des utilisateurs (K-Means / K-Means++)
+│   ├── 05_Comparison.ipynb         # Comparaison des modèles et tableau final commun
+│   ├── 05_Recommendation.ipynb     # Système de recommandation final (recommander)
 │   └── 07_Tests.ipynb              # Tests, Precision@K, limites et conclusion
 ├── results/                        # Graphiques et tableaux de résultats (.png, .csv)
 └── src/
@@ -57,7 +56,7 @@ Prédiction de la note continue `Rating` (bornée entre `1` et `5`) :
 - **Polynomiale degré 2 (6 variables)** : `RMSE = 0.9225`, `R² = 0.3230`
 - **Polynomiale degré 3 (6 variables)** *(meilleur modèle)* : `RMSE = 0.9215`, `MAE = 0.7307`, `R² = 0.3246`
 
-### Clustering (`notebooks/05_Clustering.ipynb`)
+### Clustering (`notebooks/04_Clustering.ipynb`)
 Segmentation des `6 040` utilisateurs (K-Means / K-Means++, `K = 3` retenu via méthode du coude et score de silhouette) :
 - **Cluster 0 — Famille et animation** : `374` utilisateurs
 - **Cluster 1 — Drame, comédie et romance** : `3 566` utilisateurs
@@ -98,7 +97,4 @@ streamlit run app.py
 
 ---
 
-## 5. Répartition des tâches (équipe)
 
-- **Préparation, EDA, Prétraitement, Régression, Clustering, Recommandation, Comparaison (régression/clustering), Documentation & Squelette Streamlit** : Membre 1
-- **Classification, Comparaison (classification), Tests (`Precision@K`) & Page Classification Streamlit** : Membre 2 (Binôme)
