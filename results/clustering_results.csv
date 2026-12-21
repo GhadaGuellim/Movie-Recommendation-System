@@ -1,4 +1,4 @@
 Modèle,K,Inertie,Itérations,Silhouette,Temps (s)
-"K-Means (random, K=3, n_init=1)",3,116314.63,27,0.0962,0.64
+"K-Means (random, K=3, n_init=1)",3,116314.63,27,0.0962,0.58
 "K-Means++ (K=3, n_init=1)",3,116264.34,20,0.1243,0.6
-"K-Means++ (K=3, n_init=10, final)",3,116262.12,19,0.1244,0.58
+"K-Means++ (K=3, n_init=10, final)",3,116262.12,19,0.1244,0.63

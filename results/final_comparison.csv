@@ -1,4 +1,3 @@
-Tâche,Responsable,Meilleur modèle,Métrique principale,Temps (s),Rôle dans le pipeline,Statut
-Régression (prédiction de Rating),Toi,Polynomiale degré 3 (6 variables),RMSE = 0.9215 | R² = 0.3246,10.3,Estimation de la note attendue (score hybride 50 %),Fait
-Classification (Liked >= 4),Binôme,À définir (LogReg / DT / RF / SVM / KNN),Baseline Accuracy = 0.5750,-,Filtrage binaire des films susceptibles d'être aimés,À compléter
-Clustering (segmentation utilisateurs),Toi,"K-Means++ (K=3, n_init=10, final)",Silhouette = 0.1244 | Inertie = 116262,0.58,Affinité collaborative intra-cluster (score hybride 30 %),Fait
+Tâche,Meilleur modèle,Métrique principale,Temps (s),Rôle dans le pipeline,Statut
+Régression (prédiction de Rating),Polynomiale degré 3 (6 variables),RMSE = 0.9215 | R² = 0.3246,6.6,Classement des films recommandés par note prédite,Fait
+Clustering (segmentation utilisateurs),"K-Means++ (K=3, n_init=10, final)",Silhouette = 0.1244 | Inertie = 116262,0.63,Segment et explications des recommandations,Fait

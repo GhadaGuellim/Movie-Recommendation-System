@@ -1,371 +1,450 @@
-"""Interface Streamlit pour explorer les résultats du projet MovieLens 1M.
-
-Lancement :
-    streamlit run app.py
 """
+Interface Streamlit - MovieLens
+Régression, Clustering et Recommandation.
+
+Lancement : streamlit run app.py
+"""
+import re
 from pathlib import Path
 
+import joblib
+import numpy as np
 import pandas as pd
 import streamlit as st
 
+# ================= CONFIGURATION =================
 ROOT = Path(__file__).resolve().parent
 RAW_DIR = ROOT / "data" / "raw" / "ml-1m"
 PROCESSED_DIR = ROOT / "data" / "processed"
 RESULTS_DIR = ROOT / "results"
+TRAIN_PATH = PROCESSED_DIR / "train.csv"
+CLUSTERS_PATH = PROCESSED_DIR / "user_clusters.csv"
+MODEL_PATH = ROOT / "models" / "regression_poly3.joblib"
 
-CLUSTER_NAMES = {
-    0: "Famille et animation",
-    1: "Drame, comédie et romance",
-    2: "Action et science-fiction",
+CLUSTER_NAMES = {0: "Famille et animation", 1: "Drame, comédie et romance",
+                 2: "Action et science-fiction"}
+AGE_LABELS = {1: "Moins de 18 ans", 18: "18-24 ans", 25: "25-34 ans", 35: "35-44 ans",
+              45: "45-49 ans", 50: "50-55 ans", 56: "56 ans et plus"}
+GENRE_ICONS = {
+    "Action": "💥", "Adventure": "🧭", "Animation": "🎨", "Children's": "🧸",
+    "Comedy": "😂", "Crime": "🕶️", "Documentary": "🎥", "Drama": "🎭",
+    "Fantasy": "🧙", "Film-Noir": "🎞️", "Horror": "👻", "Musical": "🎵",
+    "Mystery": "🔍", "Romance": "❤️", "Sci-Fi": "🚀", "Thriller": "🎬",
+    "War": "⚔️", "Western": "🤠",
 }
+MIN_NOTES = 50  # minimum de notes (train) pour qu'un film soit recommandé
+HAS_BADGE = hasattr(st, "badge")
 
-AGE_LABELS = {
-    1: "Moins de 18 ans",
-    18: "18-24 ans",
-    25: "25-34 ans",
-    35: "35-44 ans",
-    45: "45-49 ans",
-    50: "50-55 ans",
-    56: "56 ans et plus",
-}
+st.set_page_config(page_title="MovieLens - Projet ML", page_icon="🎬", layout="wide")
 
-st.set_page_config(
-    page_title="MovieLens 1M — Projet ML",
-    page_icon="🎬",
-    layout="wide",
-)
+
+# ================= CHARGEMENT =================
+def load_raw_file(filename, columns):
+    path = RAW_DIR / filename
+    if not path.exists():
+        return None
+    return pd.read_csv(path, sep="::", encoding="latin-1", header=None,
+                       engine="python", names=columns)
 
 
 @st.cache_data
 def load_ratings():
-    """Charge la table des notes brutes MovieLens 1M."""
-    path = RAW_DIR / "ratings.dat"
-    if not path.exists():
-        return None
-    return pd.read_csv(
-        path,
-        sep="::",
-        encoding="latin-1",
-        header=None,
-        engine="python",
-        names=["UserID", "MovieID", "Rating", "Timestamp"],
-    )
+    return load_raw_file("ratings.dat", ["UserID", "MovieID", "Rating", "Timestamp"])
 
 
 @st.cache_data
 def load_movies():
-    """Charge la table des films bruts MovieLens 1M."""
-    path = RAW_DIR / "movies.dat"
-    if not path.exists():
-        return None
-    return pd.read_csv(
-        path,
-        sep="::",
-        encoding="latin-1",
-        header=None,
-        engine="python",
-        names=["MovieID", "Title", "Genres"],
-    )
+    df = load_raw_file("movies.dat", ["MovieID", "Title", "Genres"])
+    if df is not None:
+        df["Year"] = pd.to_numeric(df["Title"].str.extract(r"\((\d{4})\)\s*$")[0],
+                                   errors="coerce")
+        df["GenreList"] = df["Genres"].str.split("|")
+    return df
 
 
 @st.cache_data
 def load_users():
-    """Charge la table des utilisateurs bruts MovieLens 1M."""
-    path = RAW_DIR / "users.dat"
-    if not path.exists():
-        return None
-    return pd.read_csv(
-        path,
-        sep="::",
-        encoding="latin-1",
-        header=None,
-        engine="python",
-        names=["UserID", "Gender", "Age", "Occupation", "Zip-code"],
-    )
+    return load_raw_file("users.dat", ["UserID", "Gender", "Age", "Occupation", "Zip-code"])
 
 
 @st.cache_data
-def load_user_clusters():
-    """Charge les affectations de clusters K-Means par utilisateur."""
-    path = PROCESSED_DIR / "user_clusters.csv"
-    if not path.exists():
-        return None
-    return pd.read_csv(path)
+def load_csv(path):
+    return pd.read_csv(path) if Path(path).exists() else None
 
 
-@st.cache_data
-def load_regression_results():
-    """Charge le tableau comparatif des modèles de régression."""
-    path = RESULTS_DIR / "regression_results.csv"
-    if not path.exists():
-        return None
-    return pd.read_csv(path)
+@st.cache_resource
+def load_regression_model():
+    return joblib.load(MODEL_PATH) if MODEL_PATH.exists() else None
 
 
-@st.cache_data
-def load_dbscan_results():
-    """Charge les résultats de la grille DBSCAN."""
-    path = RESULTS_DIR / "dbscan_results.csv"
-    if not path.exists():
-        return None
-    return pd.read_csv(path)
+# ================= UTILITAIRES =================
+def show_image(filename, caption=None):
+    path = RESULTS_DIR / filename
+    if path.exists():
+        st.image(str(path), caption=caption, width="stretch")
 
 
-@st.cache_data
-def load_classification_results():
-    """Charge le tableau comparatif des modèles de classification."""
-    path = RESULTS_DIR / "classification_results.csv"
-    if not path.exists():
-        return None
-    return pd.read_csv(path)
+def table(df):
+    st.dataframe(df, width="stretch", hide_index=True)
 
 
-def show_image_if_exists(filename: str, caption: str | None = None) -> None:
-    """Affiche une image du dossier results si elle est présente."""
-    img_path = RESULTS_DIR / filename
-    if img_path.exists():
-        st.image(str(img_path), caption=caption, width="stretch")
+def clean_title(title):
+    title = re.sub(r"\s*\(\d{4}\)\s*$", "", title)
+    m = re.match(r"^(.*), (The|A|An)$", title)
+    return f"{m.group(2)} {m.group(1)}" if m else title
 
 
-def page_accueil() -> None:
-    """Page 1 : présentation synthétique et chiffres clés du dataset."""
-    st.title("🎬 MovieLens 1M — Système de recommandation")
-    st.write(
-        "Exploration du jeu de données MovieLens 1M et comparaison des modèles "
-        "de régression et de clustering pour la recommandation de films."
-    )
+def fr(value, digits=1):
+    return f"{value:.{digits}f}".replace(".", ",")
 
-    ratings = load_ratings()
-    users = load_users()
-    movies = load_movies()
 
-    if ratings is None or users is None or movies is None:
-        st.warning(
-            "Données brutes introuvables dans `data/raw/ml-1m/`. "
-            "Lancez : `python src\\download_data.py`"
-        )
+def badge(text, color="green"):
+    return f":{color}-badge[{text}]" if HAS_BADGE else f"**{text}**"
+
+
+# ================= ACCUEIL =================
+def page_accueil():
+    st.title("🎬 MovieLens")
+    st.subheader("Système de recommandation de films")
+    st.write("Ce projet utilise plusieurs algorithmes pour analyser les préférences "
+             "des utilisateurs et proposer des recommandations de films.")
+
+    ratings, users, movies = load_ratings(), load_users(), load_movies()
+    if any(x is None for x in [ratings, users, movies]):
+        st.warning("Données brutes introuvables.")
         return
 
-    col1, col2, col3 = st.columns(3)
-    col1.metric("Nombre de notes", f"{len(ratings):,}".replace(",", " "))
-    col2.metric("Nombre d'utilisateurs", f"{len(users):,}".replace(",", " "))
-    col3.metric("Nombre de films", f"{len(movies):,}".replace(",", " "))
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Nombre de notes", f"{len(ratings):,}")
+    c2.metric("Utilisateurs", f"{len(users):,}")
+    c3.metric("Films", f"{len(movies):,}")
+
+    st.divider()
+    st.subheader("Les méthodes utilisées")
+    c1, c2 = st.columns(2)
+    c1.info("📈 Régression\n\nPrédiction des notes.")
+    c2.info("🧩 Clustering\n\nSegmentation des utilisateurs.")
+    st.success("Notre objectif : construire un système de recommandation personnalisé.")
 
 
-def page_donnees() -> None:
-    """Page 2 : statistiques descriptives et graphiques exploratoires."""
-    st.header("Données et analyse exploratoire")
-
-    ratings = load_ratings()
-    movies = load_movies()
-
+# ================= DONNEES =================
+def page_donnees():
+    st.header("📊 Données et analyse exploratoire")
+    ratings, movies = load_ratings(), load_movies()
     if ratings is None or movies is None:
-        st.warning(
-            "Données brutes introuvables dans `data/raw/ml-1m/`. "
-            "Lancez : `python src\\download_data.py`"
-        )
+        st.warning("Données introuvables.")
         return
 
-    # Indicateur global et distribution des notes
     st.metric("Note moyenne globale", f"{ratings['Rating'].mean():.3f} / 5")
-
-    col_left, col_right = st.columns(2)
-    with col_left:
+    c1, c2 = st.columns(2)
+    with c1:
         st.subheader("Distribution des notes")
-        dist_notes = ratings["Rating"].value_counts().sort_index()
-        st.bar_chart(dist_notes)
-
-    with col_right:
+        st.bar_chart(ratings["Rating"].value_counts().sort_index())
+    with c2:
         st.subheader("Nombre de notes par genre")
-        genres_exploded = movies.assign(Genre=movies["Genres"].str.split("|")).explode("Genre")
-        ratings_genres = ratings[["MovieID"]].merge(
-            genres_exploded[["MovieID", "Genre"]], on="MovieID", how="left"
-        )
-        genre_counts = ratings_genres["Genre"].value_counts().sort_values(ascending=False)
-        st.bar_chart(genre_counts)
+        exploded = movies.explode("GenreList")[["MovieID", "GenreList"]]
+        merged = ratings[["MovieID"]].merge(exploded, on="MovieID", how="left")
+        st.bar_chart(merged["GenreList"].value_counts())
 
-    # Graphiques enregistrés lors de l'EDA
-    eda_images = [
-        ("01_distribution_notes.png", "Distribution des notes"),
-        ("02_activite_popularite.png", "Activité des utilisateurs et popularité des films"),
-        ("03_genres.png", "Analyse par genre"),
-        ("04_profil_utilisateurs.png", "Profil des utilisateurs"),
-    ]
-    img_cols = st.columns(2)
-    for idx, (fname, caption) in enumerate(eda_images):
-        with img_cols[idx % 2]:
-            show_image_if_exists(fname, caption=caption)
+    st.subheader("Visualisations EDA")
+    images = [("01_distribution_notes.png", "Distribution des notes"),
+              ("02_activite_popularite.png", "Activité et popularité"),
+              ("03_genres.png", "Analyse des genres"),
+              ("04_profil_utilisateurs.png", "Profil des utilisateurs")]
+    cols = st.columns(2)
+    for i, (filename, caption) in enumerate(images):
+        with cols[i % 2]:
+            show_image(filename, caption)
 
 
-def page_regression() -> None:
-    """Page 3 : résultats et comparaison des modèles de régression."""
-    st.header("Régression (prédiction des notes)")
-
-    reg_df = load_regression_results()
-    if reg_df is None:
-        st.warning(
-            "Fichier `results/regression_results.csv` introuvable. "
-            "Vérifiez que `python src\\preprocessing.py` a bien été exécuté puis "
-            "lancez le notebook `notebooks/03_Regression.ipynb`."
-        )
+# ================= REGRESSION =================
+def page_regression():
+    st.header("📈 Régression : prédiction des notes")
+    df = load_csv(RESULTS_DIR / "regression_results.csv")
+    if df is None:
+        st.warning("Fichier regression_results.csv introuvable.")
         return
 
-    reg_sorted = reg_df.sort_values("RMSE").reset_index(drop=True)
-    best_row = reg_sorted.iloc[0]
-
-    st.success(
-        f"Meilleur modèle : **{best_row['Modèle']}** "
-        f"(RMSE = {best_row['RMSE']:.4f}, MAE = {best_row['MAE']:.4f}, R² = {best_row['R²']:.4f})."
-    )
-
-    st.dataframe(reg_sorted, width="stretch", hide_index=True)
-
-    col_chart, col_img = st.columns(2)
-    with col_chart:
+    df = df.sort_values("RMSE").reset_index(drop=True)
+    best = df.iloc[0]
+    st.success(f"Meilleur modèle : {best['Modèle']} (RMSE = {best['RMSE']:.4f}, "
+               f"MAE = {best['MAE']:.4f}, R² = {best['R²']:.4f})")
+    table(df)
+    c1, c2 = st.columns(2)
+    with c1:
         st.subheader("RMSE par modèle")
-        st.bar_chart(reg_sorted.set_index("Modèle")["RMSE"])
-    with col_img:
-        show_image_if_exists("05_regression_rmse.png", caption="Comparaison RMSE (03_Regression.ipynb)")
+        st.bar_chart(df.set_index("Modèle")["RMSE"])
+    with c2:
+        show_image("05_regression_rmse.png", "Comparaison RMSE")
 
 
-def page_clustering() -> None:
-    """Page 4 : segmentation des utilisateurs (K-Means et DBSCAN)."""
-    st.header("Clustering des utilisateurs")
-    tab_kmeans, tab_dbscan = st.tabs(["K-Means", "DBSCAN"])
+# ================= CLUSTERING =================
+def page_clustering():
+    st.header("🧩 Clustering des utilisateurs")
+    tab1, tab2 = st.tabs(["K-Means", "DBSCAN"])
 
-    with tab_kmeans:
+    with tab1:
+        st.subheader("K-Means et K-Means++")
+        st.write("Les segments sont créés avec **K-Means++** (K = 3).")
+        comparaison = load_csv(RESULTS_DIR / "clustering_results.csv")
+        if comparaison is None:
+            st.warning("Exécutez notebooks/05_Comparison.ipynb.")
+        else:
+            table(comparaison)
         c1, c2 = st.columns(2)
         with c1:
-            show_image_if_exists("07_coude_silhouette.png", caption="Méthode du coude et silhouette")
+            show_image("07_coude_silhouette.png", "Méthode du coude et silhouette")
         with c2:
-            show_image_if_exists("08_clusters_pca.png", caption="Projection PCA des clusters")
+            show_image("08_clusters_pca.png", "Projection PCA")
 
-        clusters_df = load_user_clusters()
-        users_df = load_users()
-
-        if clusters_df is None:
-            st.warning(
-                "Fichier `data/processed/user_clusters.csv` introuvable. "
-                "Exécutez `python src\\preprocessing.py` puis `notebooks/05_Clustering.ipynb`."
-            )
+        clusters, users = load_csv(CLUSTERS_PATH), load_users()
+        if clusters is None:
+            st.warning("user_clusters.csv introuvable.")
         else:
-            counts = clusters_df["Cluster"].value_counts().sort_index()
-            total_users = len(clusters_df)
-            segments_table = pd.DataFrame([
-                {
-                    "Cluster": cid,
-                    "Nom du segment": CLUSTER_NAMES.get(cid, f"Cluster {cid}"),
-                    "Nombre d'utilisateurs": int(counts.get(cid, 0)),
-                    "Part (%)": round(100.0 * int(counts.get(cid, 0)) / total_users, 2),
-                }
-                for cid in sorted(CLUSTER_NAMES)
-            ])
-            st.subheader("Répartition des 3 segments")
-            st.dataframe(segments_table, width="stretch", hide_index=True)
+            counts = clusters["Cluster"].value_counts()
+            st.subheader("Répartition des segments")
+            table(pd.DataFrame([
+                {"Cluster": cid,
+                 "Segment": CLUSTER_NAMES.get(cid, f"Cluster {cid}"),
+                 "Utilisateurs": int(counts[cid]),
+                 "Part (%)": round(100 * counts[cid] / len(clusters), 2)}
+                for cid in sorted(counts.index)
+            ]))
 
-            # Sélecteur d'utilisateur pour consulter son profil et son cluster
             st.subheader("Consulter un utilisateur")
-            user_ids = sorted(clusters_df["UserID"].astype(int).tolist())
-            selected_uid = st.selectbox("Sélectionner un UserID", options=user_ids, index=0)
+            uid = st.selectbox("UserID", sorted(clusters["UserID"].astype(int).tolist()))
+            cid = int(clusters.loc[clusters["UserID"] == uid, "Cluster"].iloc[0])
 
-            cid = int(clusters_df.loc[clusters_df["UserID"] == selected_uid, "Cluster"].iloc[0])
-            segment_name = CLUSTER_NAMES.get(cid, f"Cluster {cid}")
+            gender = age = "Indisponible"
+            if users is not None:
+                match = users[users["UserID"] == uid]
+                if not match.empty:
+                    user = match.iloc[0]
+                    gender = "Homme" if user["Gender"] == "M" else "Femme"
+                    age = AGE_LABELS.get(int(user["Age"]), str(user["Age"]))
 
-            gender_txt = "Indisponible"
-            age_txt = "Indisponible"
-            if users_df is None:
-                st.warning(
-                    "Fichier `data/raw/ml-1m/users.dat` introuvable pour afficher genre et âge. "
-                    "Lancez : `python src\\download_data.py`"
-                )
-            else:
-                u_match = users_df[users_df["UserID"] == selected_uid]
-                if not u_match.empty:
-                    u_row = u_match.iloc[0]
-                    gender_txt = "Homme" if u_row["Gender"] == "M" else "Femme"
-                    age_txt = AGE_LABELS.get(int(u_row["Age"]), str(u_row["Age"]))
-
-            m1, m2, m3 = st.columns(3)
-            m1.metric("Segment", f"{cid} — {segment_name}")
-            m2.metric("Genre", gender_txt)
-            m3.metric("Tranche d'âge", age_txt)
-
-    with tab_dbscan:
-        show_image_if_exists("09_dbscan_kdistance.png", caption="Courbe des k-distances (DBSCAN)")
-
-        dbscan_df = load_dbscan_results()
-        if dbscan_df is None:
-            st.warning(
-                "Fichier `results/dbscan_results.csv` introuvable. "
-                "Lancez : `python src\\dbscan_clustering.py`"
-            )
+            c1, c2, c3 = st.columns([2, 1, 1])
+            infos = [
+                ("Cluster", f"{cid} - {CLUSTER_NAMES.get(cid, 'Autre')}"),
+                ("Genre", gender),
+                ("Âge", age),
+            ]
+            for col, (titre, valeur) in zip((c1, c2, c3), infos):
+                col.caption(titre)
+                col.markdown(f"### {valeur}")
+    with tab2:
+        show_image("09_dbscan_kdistance.png", "Courbe des k-distances")
+        dbscan = load_csv(RESULTS_DIR / "dbscan_results.csv")
+        if dbscan is None:
+            st.warning("dbscan_results.csv introuvable.")
         else:
-            st.dataframe(dbscan_df, width="stretch", hide_index=True)
-
-        st.info(
-            "Aide à la lecture : un `eps` trop petit classe beaucoup d'utilisateurs en bruit (`-1`) ; "
-            "un `eps` trop grand fusionne tous les utilisateurs en un seul groupe."
-        )
-        st.caption("Pour comparaison, le score de silhouette de K-Means (K = 3) vaut 0,124.")
+            table(dbscan)
+        st.info("Un eps trop petit augmente le nombre de points classés comme bruit. "
+                "Un eps trop grand peut fusionner les groupes.")
+        st.caption("Score silhouette de K-Means (K=3) : 0,124.")
 
 
-def page_classification() -> None:
-    """Page 5 : résultats et comparaison des modèles de classification."""
-    st.header("Classification (l'utilisateur va-t-il aimer ce film ?)")
-    st.caption("Cible : `Liked` = 1 si la note est supérieure ou égale à 4, sinon 0.")
+# ================= MOTEUR DE RECOMMANDATION =================
+@st.cache_resource(show_spinner="Chargement des données de recommandation...")
+def load_recommendation_data():
+    ratings, movies = load_ratings(), load_movies()
+    users, clusters = load_users(), load_csv(CLUSTERS_PATH)
+    if ratings is None or movies is None or not TRAIN_PATH.exists():
+        return None
 
-    clf_df = load_classification_results()
-    if clf_df is None:
-        st.warning(
-            "Fichier `results/classification_results.csv` introuvable. "
-            "Vérifiez que `python src\\preprocessing.py` a bien été exécuté puis "
-            "lancez le notebook `notebooks/04_Classification.ipynb`."
-        )
+    train = pd.read_csv(TRAIN_PATH, usecols=["UserID", "MovieID", "Rating", "RatingYear"])
+    cluster_series = segment_stats = None
+    if clusters is not None:
+        cluster_series = clusters.set_index("UserID")["Cluster"]
+        temp = train.join(cluster_series, on="UserID")
+        temp["Liked"] = (temp["Rating"] >= 4).astype(int)
+        segment_stats = temp.groupby(["Cluster", "MovieID"])["Liked"].agg(
+            seg_n="size", seg_like="mean")
+
+    return {
+        "ratings": ratings, "movies": movies, "users": users,
+        "user_stats": train.groupby("UserID")["Rating"].agg(
+            user_mean="mean", user_count="size"),
+        "movie_stats": train.groupby("MovieID")["Rating"].agg(
+            movie_mean="mean", movie_count="size"),
+        "global_mean": float(train["Rating"].mean()),
+        "rating_year": int(train["RatingYear"].mode().iloc[0]),
+        "clusters": cluster_series, "segment_stats": segment_stats,
+    }
+
+
+def genre_preferences(user_ratings, movies):
+    history = user_ratings.merge(movies[["MovieID", "GenreList"]],
+                                 on="MovieID").explode("GenreList")
+    counts = history.groupby("GenreList").size()
+    return (counts / counts.sum()).sort_values(ascending=False)
+
+
+def recommendations(uid, user_ratings, data, bundle, cluster):
+    movies = data["movies"]
+    cand = movies[~movies["MovieID"].isin(user_ratings["MovieID"])]
+    cand = cand.join(data["movie_stats"], on="MovieID")
+    cand = cand[cand["movie_count"] >= MIN_NOTES].copy()
+    if cand.empty:
+        return cand
+
+    us = data["user_stats"]
+    cand["user_mean"] = us["user_mean"].get(uid, data["global_mean"])
+    cand["user_count"] = us["user_count"].get(uid, 0)
+    cand["Year"] = cand["Year"].fillna(cand["Year"].median())
+    cand["MovieAge"] = data["rating_year"] - cand["Year"]
+
+    if bundle is not None:
+        cand["Pred"] = np.clip(bundle["model"].predict(cand[bundle["columns"]]), 1, 5)
+    else:
+        cand["Pred"] = cand["movie_mean"]
+
+    cand["SegLike"] = np.nan
+    seg = data["segment_stats"]
+    if seg is not None and cluster in seg.index.get_level_values("Cluster"):
+        cand = cand.join(seg.xs(cluster, level="Cluster"), on="MovieID")
+        cand["SegLike"] = cand["seg_like"].where(cand["seg_n"] >= 20)
+    return cand.sort_values("Pred", ascending=False)
+
+
+def render_card(row, favorites):
+    genres = row.GenreList
+    with st.container(border=True):
+        st.markdown(f"<div style='font-size:2rem'>{GENRE_ICONS.get(genres[0], '🎬')}</div>",
+                    unsafe_allow_html=True)
+        st.markdown(f"**{clean_title(row.Title)}**")
+        st.caption(f"{int(row.Year)} · {', '.join(genres)}")
+        st.progress(float(row.Pred) / 5, text=f"{fr(row.Pred)} / 5")
+        if pd.notna(row.SegLike):
+            st.markdown(badge(f"Aimé par {row.SegLike * 100:.0f} % de votre segment"))
+        matched = [g for g in genres if g in favorites]
+        if matched:
+            st.caption(f"Vos genres favoris : {', '.join(matched)}")
+        else:
+            st.markdown(badge("Découverte", "orange") + " Hors de vos genres favoris")
+
+
+def random_user():
+    st.session_state["reco_uid"] = int(np.random.randint(1, 6041))
+
+
+# ================= RECOMMANDATION =================
+def page_recommandation():
+    st.header("🎬 Recommandation de films")
+    st.write("Choisissez un utilisateur : son profil de goûts, son segment et les films "
+             "recommandés (avec l'explication de chaque choix) s'affichent automatiquement.")
+    with st.expander("Comment sont choisis les films ?"):
+        st.write(f"""
+- Seuls les films que l'utilisateur **n'a pas encore notés** sont candidats, avec au moins **{MIN_NOTES} notes**.
+- La **régression polynomiale de degré 3** prédit la note de chacun.
+- Les films sont classés par **note prédite** décroissante.
+- Les explications viennent des données : utilisateurs du même segment (K-Means) et genres préférés.
+""")
+
+    try:
+        data = load_recommendation_data()
+    except Exception as error:
+        st.error(f"Impossible de charger les données : {error}")
+        return
+    if data is None:
+        st.error("Données manquantes : lancez python src\\download_data.py puis "
+                 "python src\\preprocessing.py.")
         return
 
-    clf_sorted = clf_df.sort_values("F1", ascending=False).reset_index(drop=True)
-    best_row = clf_sorted.iloc[0]
+    bundle = load_regression_model()
+    st.session_state.setdefault("reco_uid", 1234)
+    left, right = st.columns([1, 3], gap="large")
 
-    st.success(
-        f"Meilleur modèle (F1) : **{best_row['Modèle']}** "
-        f"(F1 = {best_row['F1']:.4f}, Accuracy = {best_row['Accuracy']:.4f}, "
-        f"ROC-AUC = {best_row['ROC-AUC']:.4f})."
-    )
-    st.caption("Référence à battre : toujours prédire « aime » donne environ 57,5 % d'accuracy.")
+    with left:
+        st.number_input("Utilisateur (UserID)", 1, 6040, step=1, key="reco_uid")
+        st.button("Utilisateur au hasard", on_click=random_user)
+        uid = int(st.session_state["reco_uid"])
 
-    st.dataframe(clf_sorted, width="stretch", hide_index=True)
+        user_ratings = data["ratings"][data["ratings"]["UserID"] == uid]
+        if user_ratings.empty:
+            st.warning("Cet utilisateur n'existe pas dans les données.")
+            return
 
-    col_chart, col_img = st.columns(2)
-    with col_chart:
-        st.subheader("F1 par modèle")
-        st.bar_chart(clf_sorted.set_index("Modèle")["F1"])
-    with col_img:
-        show_image_if_exists(
-            "10_classification_comparaison.png",
-            caption="Comparaison des métriques (04_Classification.ipynb)",
-        )
+        cluster = None
+        if data["clusters"] is not None and uid in data["clusters"].index:
+            cluster = int(data["clusters"].loc[uid])
+            st.markdown(badge(f"Segment : {CLUSTER_NAMES.get(cluster, 'Autre')}", "blue"))
 
-    st.subheader("Matrices de confusion")
-    show_image_if_exists("11_classification_confusion.png")
+        users = data["users"]
+        if users is not None:
+            match = users[users["UserID"] == uid]
+            if not match.empty:
+                info = match.iloc[0]
+                gender = "Homme" if info["Gender"] == "M" else "Femme"
+                st.caption(f"{gender} · {AGE_LABELS.get(int(info['Age']), info['Age'])}")
 
-    st.subheader("Variables les plus importantes (Random Forest)")
-    show_image_if_exists("12_classification_importances.png")
+        st.metric("Films notés", len(user_ratings))
+        st.metric("Note moyenne", fr(user_ratings["Rating"].mean(), 2))
+
+        st.markdown("**Profil de goûts**")
+        preferences = genre_preferences(user_ratings, data["movies"])
+        for genre, value in preferences.head(5).items():
+            st.caption(f"{genre} : {value * 100:.0f} %")
+            st.progress(min(float(value), 1.0))
+        st.caption("Part de chaque genre dans les films notés")
+        favorites = list(preferences.head(3).index)
+
+    with right:
+        st.subheader(f"Recommandations pour l'utilisateur {uid}")
+        if bundle is None:
+            st.warning("Modèle introuvable : exécutez notebooks/03_Regression.ipynb. "
+                       "La note moyenne des films est utilisée.")
+        if data["clusters"] is None:
+            st.warning("user_clusters.csv introuvable : exécutez 05_Clustering.ipynb.")
+
+        all_genres = sorted({g for lst in data["movies"]["GenreList"] for g in lst})
+        c1, c2 = st.columns([2, 1])
+        selected = c1.multiselect("Filtrer par genre", all_genres)
+        n_films = c2.slider("Nombre de films", 1, 20, 9)
+
+        try:
+            cand = recommendations(uid, user_ratings, data, bundle, cluster)
+        except Exception as error:
+            st.error(f"Une erreur est survenue : {error}")
+            return
+        if selected and not cand.empty:
+            cand = cand[cand["GenreList"].apply(lambda lst: any(g in lst for g in selected))]
+
+        if cand.empty:
+            st.info("Aucun film ne correspond à ces critères.")
+        else:
+            st.caption(f"{len(cand)} films disponibles après filtrage.")
+            for i, row in enumerate(cand.head(n_films).itertuples()):
+                if i % 3 == 0:
+                    cols = st.columns(3)
+                with cols[i % 3]:
+                    render_card(row, favorites)
+
+        label = ("Note prédite par la polynomiale de degré 3" if bundle is not None
+                 else "Note moyenne du film (modèle absent)")
+        st.caption(f"{label}. Les films déjà notés ne sont jamais proposés.")
+
+        with st.expander("🎞️ Films que cet utilisateur a aimés"):
+            liked = user_ratings[user_ratings["Rating"] >= 4].merge(
+                data["movies"][["MovieID", "Title", "Genres"]], on="MovieID", how="left"
+            ).sort_values("Rating", ascending=False)
+            if liked.empty:
+                st.info("Aucun film noté 4 ou plus dans l'historique.")
+            else:
+                history = liked[["Title", "Genres", "Rating"]].copy()
+                history["Title"] = history["Title"].apply(clean_title)
+                table(history)
 
 
-def page_recommandation() -> None:
-    """Page 6 : espace réservé pour le système de recommandation."""
-    st.header("Recommandation")
-    st.info("Disponible après l'étape 9")
-
-
+# ================= NAVIGATION =================
 PAGES = {
-    "Accueil": page_accueil,
-    "Données": page_donnees,
-    "Régression": page_regression,
-    "Clustering": page_clustering,
-    "Classification": page_classification,
-    "Recommandation": page_recommandation,
+    "🏠 Accueil": page_accueil,
+    "📊 Données": page_donnees,
+    "📈 Régression": page_regression,
+    "🧩 Clustering": page_clustering,
+    "🎬 Recommandation": page_recommandation,
 }
 
+st.sidebar.title("🎬 MovieLens")
 selection = st.sidebar.radio("Navigation", list(PAGES.keys()))
 PAGES[selection]()
